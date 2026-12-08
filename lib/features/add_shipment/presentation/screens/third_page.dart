@@ -1,8 +1,11 @@
+import 'package:courier_app/configuration/auth_service.dart';
 import 'package:courier_app/configuration/payment_service.dart';
 import 'package:courier_app/features/add_shipment/bloc/add_shipment_bloc.dart';
 import 'package:courier_app/features/add_shipment/model/estimated_rate_model.dart';
 import 'package:courier_app/features/add_shipment/model/payment_method_model.dart';
 import 'package:courier_app/features/add_shipment/model/payment_mode_model.dart';
+import 'package:courier_app/features/payment/data/payment_methods_kill_switch.dart';
+import 'package:courier_app/features/payment/payment_method_policy.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -38,12 +41,59 @@ class _ThirdPageState extends State<ThirdPage> {
   double? rate;
   EstimatedRateModel? cachedEstimatedRate;
 
+  /// Logged-in user's branch, for the cash-disabled branch rule.
+  int? _userBranchId;
+
+  /// Fail-safe until the remote config arrives.
+  PaymentMethodsKillSwitch _killSwitch = PaymentMethodsKillSwitch.failSafe;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializePaymentDefaults();
     });
+    _loadPaymentRules();
+  }
+
+  Future<void> _loadPaymentRules() async {
+    final results = await Future.wait<Object?>([
+      AuthService().getBranch(),
+      PaymentMethodsKillSwitchService().fetch(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _userBranchId = int.tryParse((results[0] as String?) ?? '');
+      _killSwitch = results[1] as PaymentMethodsKillSwitch;
+      _dropUnavailableSelection();
+    });
+  }
+
+  /// Methods the teller may see: no `DELIVERY`, no `CASH` at
+  /// cash-disabled branches. Kill-switched ones stay visible but disabled.
+  List<PaymentMethodModel> get _visiblePaymentMethods => widget.paymentMethods
+      .where((m) =>
+          m.id != null &&
+          PaymentMethodPolicy.isSelectable(PaymentMethodPolicy.codeOf(m),
+              branchId: _userBranchId))
+      .toList();
+
+  bool _isKillSwitched(PaymentMethodModel m) =>
+      _killSwitch.isMethodDisabled(PaymentMethodPolicy.codeOf(m));
+
+  /// Clears a CASH-mode method choice that is no longer allowed.
+  void _dropUnavailableSelection() {
+    if (selectedPaymentMode != 'CASH') return;
+    final id = widget.formData['paymentMethodId']?.toString();
+    if (id == null) return;
+    final stillOk = _visiblePaymentMethods
+        .any((m) => m.id.toString() == id && !_isKillSwitched(m));
+    if (!stillOk) _clearPaymentMethod();
+  }
+
+  void _clearPaymentMethod() {
+    widget.formData['paymentMethodId'] = null;
+    Provider.of<PaymentService>(context, listen: false).setPaymentMethod('');
   }
 
   bool _hasValidPaymentMethodId() {
@@ -97,14 +147,19 @@ class _ThirdPageState extends State<ThirdPage> {
   void _ensurePaymentMethodForMode(PaymentModeModel mode) {
     if (widget.paymentMethods.isEmpty) return;
 
+    // CASH mode: the teller must pick a method explicitly (no default).
     if (mode.isCash) {
-      widget.formData['paymentMethodId'] = null;
+      _clearPaymentMethod();
       return;
     }
 
+    // COD / CREDIT: the backend expects the CASH method as a placeholder.
     final method = widget.paymentMethods.firstWhere(
-      (item) => item.id != null,
-      orElse: () => widget.paymentMethods.first,
+      (item) => item.id != null && PaymentMethodPolicy.codeOf(item) == 'CASH',
+      orElse: () => widget.paymentMethods.firstWhere(
+        (item) => item.id != null,
+        orElse: () => widget.paymentMethods.first,
+      ),
     );
     if (method.id == null) return;
 
@@ -489,12 +544,24 @@ class _ThirdPageState extends State<ThirdPage> {
                                 label: 'Payment Method',
                                 value: widget.formData['paymentMethodId']
                                     ?.toString(),
-                                items: widget.paymentMethods
-                                    .map((method) => DropdownMenuItem(
-                                          value: method.id?.toString(),
-                                          child: Text(method.method ?? ''),
-                                        ))
-                                    .toList(),
+                                items: _visiblePaymentMethods.map((method) {
+                                  final off = _isKillSwitched(method);
+                                  return DropdownMenuItem(
+                                    value: method.id.toString(),
+                                    enabled: !off,
+                                    child: Text(
+                                      off
+                                          ? '${method.method ?? ''} — ${_killSwitch.message}'
+                                          : method.method ?? '',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: off
+                                          ? TextStyle(
+                                              color: context
+                                                  .palette.textSecondary)
+                                          : null,
+                                    ),
+                                  );
+                                }).toList(),
                                 onChanged: (value) {
                                   if (value != null) {
                                     _selectPaymentMethod(value);
@@ -779,6 +846,7 @@ class _ThirdPageState extends State<ThirdPage> {
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           value: validValue,
+          isExpanded: true,
           items: items,
           onChanged: onChanged,
           style: TextStyle(

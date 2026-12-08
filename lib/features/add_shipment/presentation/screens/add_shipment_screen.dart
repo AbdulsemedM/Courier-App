@@ -1,3 +1,4 @@
+import 'package:courier_app/core/utils/ethiopian_phone_normalizer.dart';
 import 'package:courier_app/app/utils/responsive_helper.dart';
 import 'package:courier_app/configuration/auth_service.dart';
 import 'package:courier_app/configuration/payment_service.dart';
@@ -372,7 +373,16 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
                 if (!mounted) return;
 
                 if (info == "CASH") {
-                  final paymentMethod = paymentService.paymentMethod;
+                  // Resolve from the selected id; PaymentService is a
+                  // shared singleton and may hold a stale value.
+                  final selectedId = formData3['paymentMethodId']?.toString();
+                  final selected = paymentMethods.where(
+                      (m) => m.id != null && m.id.toString() == selectedId);
+                  final paymentMethod = (selected.isNotEmpty
+                          ? (selected.first.method ?? selected.first.code ?? '')
+                          : paymentService.paymentMethod)
+                      .trim()
+                      .toUpperCase();
 
                   // Check if both payment mode and payment method are CASH
                   final isPaymentMethodCash = paymentMethod.isNotEmpty &&
@@ -404,6 +414,19 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
                       true) {
                     payerAccount = completeFormData['senderMobile']!.toString();
                   }
+                  payerAccount = EthiopianPhoneNormalizer.toLocal09(payerAccount);
+
+                  // No default method (spec 3.4): never guess one here.
+                  if (paymentMethod.isEmpty) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(
+                          'Shipment ${state.trackingNumber} was created, but '
+                          'no payment method was selected. Collect payment '
+                          'from the shipment.'),
+                    ));
+                    return;
+                  }
 
                   final userId = await authService.getUserId();
                   final addedBy = formData3['addedBy'] as int? ??
@@ -416,9 +439,7 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
                       builder: (context) => PaymentWaitingScreen(
                         trackingNumber: state.trackingNumber,
                         branches: branches,
-                        paymentMethod: paymentMethod.isNotEmpty
-                            ? paymentMethod
-                            : 'EBIRRCOOP',
+                        paymentMethod: paymentMethod,
                         payerAccount: payerAccount,
                         addedBy: addedBy,
                       ),

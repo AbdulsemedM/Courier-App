@@ -5,6 +5,7 @@ import 'service_modes_model.dart';
 class PaymentMethodModel {
   final int? id;
   final String? method;
+  final String? code;
   final String? description;
   final UserModel? addedBy;
   final String? deletedAt;
@@ -14,6 +15,7 @@ class PaymentMethodModel {
   PaymentMethodModel({
     this.id,
     this.method,
+    this.code,
     this.description,
     this.addedBy,
     this.deletedAt,
@@ -27,6 +29,7 @@ class PaymentMethodModel {
     return PaymentMethodModel(
       id: json['id'] as int?,
       method: json['method'] as String?,
+      code: json['code'] as String?,
       description: json['description'] as String?,
       addedBy: json['addedBy'] != null
           ? UserModel.fromJson(json['addedBy'] as Map<String, dynamic>)
@@ -41,6 +44,7 @@ class PaymentMethodModel {
     return {
       'id': id,
       'method': method,
+      'code': code,
       'description': description,
       'addedBy': addedBy?.toJson(),
       'deletedAt': deletedAt,
