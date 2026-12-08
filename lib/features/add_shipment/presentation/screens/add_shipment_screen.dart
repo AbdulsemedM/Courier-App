@@ -1,3 +1,4 @@
+import 'package:courier_app/features/payment/pesapal/pesapal_payment_screen.dart';
 import 'package:courier_app/features/payment/qpay/qpay_payment_screen.dart';
 import 'package:courier_app/core/utils/ethiopian_phone_normalizer.dart';
 import 'package:courier_app/app/utils/responsive_helper.dart';
@@ -441,6 +442,20 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
                       MaterialPageRoute(
                         builder: (context) =>
                             QpayPaymentScreen(awb: state.trackingNumber),
+                      ),
+                    );
+                    return;
+                  }
+                  // Pesapal: hosted checkout in a WebView (spec 7).
+                  if (paymentMethod == 'PESAPAL') {
+                    Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => PesapalPaymentScreen(
+                          awb: state.trackingNumber,
+                          payerAccount: payerAccount,
+                          addedBy: addedBy,
+                        ),
                       ),
                     );
                     return;
