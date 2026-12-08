@@ -10,7 +10,12 @@ import 'package:courier_app/core/theme/app_palette.dart';
 class PayByAwbScreen extends StatefulWidget {
   final String? initialAwb;
 
-  const PayByAwbScreen({super.key, this.initialAwb});
+  /// Pop with `true` after a COD payment so the caller can start Deliver.
+  /// Only for callers that await the result.
+  final bool popOnCodPaid;
+
+  const PayByAwbScreen(
+      {super.key, this.initialAwb, this.popOnCodPaid = false});
 
   @override
   State<PayByAwbScreen> createState() => _PayByAwbScreenState();
@@ -64,8 +69,8 @@ class _PayByAwbScreenState extends State<PayByAwbScreen> {
     if (!mounted || !result.paid) return;
 
     if (result.isCod) {
-      // Opened from a list: go back so the caller can start Deliver.
-      if (widget.initialAwb != null && Navigator.canPop(context)) {
+      // The caller continues to Deliver.
+      if (widget.popOnCodPaid && Navigator.canPop(context)) {
         Navigator.pop(context, true);
       } else {
         context

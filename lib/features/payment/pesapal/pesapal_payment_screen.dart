@@ -60,8 +60,6 @@ class _PesapalPaymentScreenState extends State<PesapalPaymentScreen>
       onTimeout: () => _set(_Phase.stalled,
           'No confirmation after 10 minutes. Check again before starting a '
           'new payment — the customer may already have paid.'),
-      onUnknown: (s, _) => _set(_Phase.stalled,
-          'Unexpected payment status: ${s.isEmpty ? '(empty)' : s}'),
       onError: (e) => _set(_Phase.stalled, _text(e)),
     );
     _initiate();

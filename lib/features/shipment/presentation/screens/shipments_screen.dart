@@ -98,7 +98,7 @@ class _ShipmentsScreenState extends State<ShipmentsScreen> {
     final paidCod = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (context) => PayByAwbScreen(initialAwb: awb),
+        builder: (context) => PayByAwbScreen(initialAwb: awb, popOnCodPaid: true),
       ),
     );
     // PayByAwbScreen pops true after a COD payment: continue to Deliver.

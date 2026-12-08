@@ -36,8 +36,10 @@ class PaymentPollConfig {
 /// Shared by `GET /payment/status?awb=` (eBirr, Pesapal, wallets) and
 /// `GET /payment/qpay/status/{awb}` (QPay): pass the matching [fetch].
 ///
-/// * `SUCCESS` → [onSuccess], `FAILED` → [onFailed], `PENDING` → poll again,
-///   anything else → [onUnknown]. Polling stops on every terminal callback.
+/// * [successStatuses] → [onSuccess], [failedStatuses] → [onFailed]; both
+///   stop polling. Any other status (`PENDING`, `INITIATED`, `PROCESSING`,
+///   unexpected or empty) keeps polling until the timeout, as the original
+///   waiting screen did; unexpected ones are also reported to [onUnknown].
 /// * Network errors and HTTP 408/425/429/5xx are transient: keep polling.
 ///   Other errors (400/401/403/404/409/422, bad JSON …) stop with [onError].
 /// * Requests never overlap: the next poll is scheduled only after the
@@ -50,7 +52,7 @@ class PaymentStatusPoller {
     required this.onSuccess,
     required this.onFailed,
     required this.onTimeout,
-    required this.onUnknown,
+    this.onUnknown,
     required this.onError,
     this.onPending,
     this.config = const PaymentPollConfig(),
@@ -66,8 +68,18 @@ class PaymentStatusPoller {
   final void Function(Object? response) onFailed;
   final void Function() onTimeout;
 
-  /// Receives the normalized (trimmed, upper-cased) status, possibly empty.
-  final void Function(String status, Object? response) onUnknown;
+  /// Informational: a status that is neither terminal nor a known
+  /// in-progress one (normalized, possibly empty). Polling continues.
+  final void Function(String status, Object? response)? onUnknown;
+
+  static const successStatuses = {'SUCCESS', 'PAID'};
+  static const failedStatuses = {
+    'FAILED', 'FAILURE', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED',
+    'DECLINED',
+  };
+  static const pendingStatuses = {
+    'PENDING', 'INITIATED', 'PROCESSING', 'IN_PROGRESS',
+  };
   final void Function(Object error) onError;
 
   /// Called after every `PENDING` response with the elapsed polling time.
@@ -154,20 +166,20 @@ class PaymentStatusPoller {
     _inFlight = false;
 
     final status = extractPaymentStatus(response);
-    switch (status) {
-      case 'SUCCESS':
-        stop();
-        onSuccess(response);
-      case 'FAILED':
-        stop();
-        onFailed(response);
-      case 'PENDING':
-        onPending?.call(elapsed);
-        _scheduleNext();
-      default:
-        stop();
-        onUnknown(status, response);
+    if (successStatuses.contains(status)) {
+      stop();
+      onSuccess(response);
+      return;
     }
+    if (failedStatuses.contains(status)) {
+      stop();
+      onFailed(response);
+      return;
+    }
+    if (!pendingStatuses.contains(status)) onUnknown?.call(status, response);
+    if (!_running) return; // A callback may have stopped the poller.
+    onPending?.call(elapsed);
+    _scheduleNext();
   }
 
   void _scheduleNext() {

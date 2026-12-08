@@ -65,6 +65,7 @@ class _QpayPaymentScreenState extends State<QpayPaymentScreen>
   QpayQr? _qr;
   final List<TextEditingController> _partCtrls = [];
   Timer? _syncTimer;
+  bool _backgrounded = false;
   bool _syncing = false;
 
   // RTP. The account number lives only in this controller: never stored
@@ -92,8 +93,6 @@ class _QpayPaymentScreenState extends State<QpayPaymentScreen>
       onTimeout: () => _stopped(
           'No confirmation after 10 minutes. Check again before starting a '
           'new payment — the customer may already have paid.'),
-      onUnknown: (s, _) =>
-          _stopped('Unexpected payment status: ${s.isEmpty ? '(empty)' : s}'),
       onError: (e) => _stopped(_text(e)),
       onPending: (elapsed) {
         if (_option == _Option.rtp && !_rtpWarning && elapsed >= _rtpWarnAfter) {
@@ -109,10 +108,12 @@ class _QpayPaymentScreenState extends State<QpayPaymentScreen>
     switch (state) {
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
+        _backgrounded = true;
         _poller.pause();
         _syncTimer?.cancel();
         _syncTimer = null;
       case AppLifecycleState.resumed:
+        _backgrounded = false;
         _poller.resume();
         if (_needsSync) _startSync(immediate: true);
       default:
@@ -329,7 +330,7 @@ class _QpayPaymentScreenState extends State<QpayPaymentScreen>
     } finally {
       _syncing = false;
     }
-    if (mounted && _needsSync) _startSync();
+    if (mounted && _needsSync && !_backgrounded) _startSync();
   }
 
   // -------------------------------------------------------------------- RTP

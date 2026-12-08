@@ -460,7 +460,9 @@ class AddShipmentRepository {
       if (data['status'] != 200) {
         throw data['message'];
       }
-      return PaymentInvoiceModel.fromJson(data['data']);
+      final details = data['data'];
+      if (details is! Map) throw 'Shipment details not found for $awb';
+      return PaymentInvoiceModel.fromMap(Map<String, dynamic>.from(details));
     } catch (e) {
       print('Error in fetchShipmentDetails: ${e.toString()}');
       rethrow;

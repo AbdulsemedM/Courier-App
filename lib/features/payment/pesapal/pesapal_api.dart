@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:courier_app/configuration/api_constants.dart';
-import 'package:courier_app/providers/api_exception.dart';
+import 'package:courier_app/features/payment/data/payment_initiate_api.dart';
 import 'package:courier_app/providers/api_provider.dart';
 import 'package:courier_app/providers/provider_setup.dart';
 
@@ -55,10 +55,8 @@ class PesapalApi {
       'addedBy': addedBy,
     });
     final body = jsonDecode(res.body);
-    if (body is Map && body['status'] is int && body['status'] >= 400) {
-      throw ApiException(
-          body['status'] as int, (body['message'] ?? 'Request failed').toString());
-    }
+    final error = initiateBodyError(body);
+    if (error != null) throw error;
     final url = pesapalRedirectUrl(body);
     if (url == null) throw const PesapalRedirectMissing();
     return url;

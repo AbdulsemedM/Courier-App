@@ -40,7 +40,6 @@ enum _PayPhase {
   success,
   failed,
   timedOut,
-  unknown,
   error,
 }
 
@@ -66,8 +65,6 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
       onTimeout: () => _setPhase(_PayPhase.timedOut,
           'No confirmation after 10 minutes. Check again before retrying — '
           'the customer may already have paid.'),
-      onUnknown: (status, _) => _setPhase(_PayPhase.unknown,
-          'Unexpected payment status: ${status.isEmpty ? '(empty)' : status}'),
       onError: (e) => _setPhase(_PayPhase.error, _errorText(e)),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -219,7 +216,6 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
           'REQUEST FAILED'
         ),
       _PayPhase.timedOut => (BrandColors.info, Icons.timer_off, 'NO CONFIRMATION'),
-      _PayPhase.unknown ||
       _PayPhase.error =>
         (BrandColors.info, Icons.help_outline, 'STATUS UNCLEAR'),
     };
@@ -232,7 +228,6 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
     final retry = _phase == _PayPhase.failed ||
         _phase == _PayPhase.initiateFailed;
     final checkAgain = _phase == _PayPhase.timedOut ||
-        _phase == _PayPhase.unknown ||
         _phase == _PayPhase.error;
 
     return Container(

@@ -432,9 +432,18 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
 
                   final userId = await authService.getUserId();
                   final addedBy = formData3['addedBy'] as int? ??
-                      int.parse(userId.toString());
+                      int.tryParse(userId ?? '');
 
                   if (!mounted) return;
+                  if (addedBy == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(
+                          'Shipment ${state.trackingNumber} was created, but '
+                          'your user id could not be read. Sign in again, then '
+                          'collect payment from the shipment.'),
+                    ));
+                    return;
+                  }
                   // QPay has its own QR / split / RTP flow (spec 5).
                   if (paymentMethod == 'QPAY') {
                     Navigator.pushReplacement(

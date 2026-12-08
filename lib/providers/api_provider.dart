@@ -86,11 +86,16 @@ class ApiProvider {
       );
       loggingInterceptor.logRequest(
           url.toString(), 'POST', headers, logBody ? body : '<redacted>');
-      loggingInterceptor.logResponse(response);
+      if (logBody) {
+        loggingInterceptor.logResponse(response);
+      } else {
+        print('Response Status: ${response.statusCode} (body redacted)');
+      }
       errorInterceptor.checkError(response);
       return response;
     } catch (error) {
-      loggingInterceptor.logError(error);
+      // The error text may echo the redacted request (e.g. an account number).
+      loggingInterceptor.logError(logBody ? error : error.runtimeType);
       rethrow;
     }
   }

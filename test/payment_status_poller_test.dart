@@ -98,18 +98,31 @@ void main() {
     });
   });
 
-  test('FAILED and unknown statuses are terminal', () {
+  test('FAILED is terminal; unknown statuses keep polling', () {
     fakeAsync((async) {
       final failed = _Harness(async, (_) => _status('FAILED'));
       failed.poller.start();
-      final unknown = _Harness(async, (_) => {'message': 'Weird'});
+      final unknown =
+          _Harness(async, (n) => n < 3 ? {'message': 'Weird'} : _status('PAID'));
       unknown.poller.start();
       async.elapse(const Duration(seconds: 10));
 
       expect(failed.events, ['failed']);
       expect(failed.fetchTimes, hasLength(1));
-      expect(unknown.events, ['unknown:WEIRD']);
-      expect(unknown.fetchTimes, hasLength(1));
+      expect(unknown.events, ['unknown:WEIRD', 'unknown:WEIRD', 'success']);
+      expect(unknown.fetchTimes, hasLength(3));
+    });
+  });
+
+  test('in-progress statuses poll without reporting unknown', () {
+    fakeAsync((async) {
+      final h = _Harness(
+          async, (n) => n == 1 ? _status('INITIATED') : _status('CANCELLED'));
+      h.poller.start();
+      async.elapse(const Duration(seconds: 10));
+
+      expect(h.events, ['failed']);
+      expect(h.fetchTimes, hasLength(2));
     });
   });
 
