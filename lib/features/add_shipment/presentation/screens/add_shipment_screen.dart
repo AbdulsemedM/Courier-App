@@ -1,3 +1,4 @@
+import 'package:courier_app/features/payment/qpay/qpay_payment_screen.dart';
 import 'package:courier_app/core/utils/ethiopian_phone_normalizer.dart';
 import 'package:courier_app/app/utils/responsive_helper.dart';
 import 'package:courier_app/configuration/auth_service.dart';
@@ -433,6 +434,17 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
                       int.parse(userId.toString());
 
                   if (!mounted) return;
+                  // QPay has its own QR / split / RTP flow (spec 5).
+                  if (paymentMethod == 'QPAY') {
+                    Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            QpayPaymentScreen(awb: state.trackingNumber),
+                      ),
+                    );
+                    return;
+                  }
                   Navigator.pushReplacement(
                     context,
                     MaterialPageRoute(

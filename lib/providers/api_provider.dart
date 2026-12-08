@@ -63,8 +63,11 @@ class ApiProvider {
     }
   }
 
+  /// Set [logBody] to false when [body] holds data that must never reach
+  /// logs (e.g. bank account numbers).
   Future<http.Response> postRequest(
-      String endpoint, Map<dynamic, dynamic> body) async {
+      String endpoint, Map<dynamic, dynamic> body,
+      {bool logBody = true}) async {
     final url = Uri.parse('${ApiConstants.baseUrl}$endpoint');
     final headers = await _headersFor(endpoint);
 
@@ -81,7 +84,8 @@ class ApiProvider {
           throw TimeoutException('Request timed out');
         },
       );
-      loggingInterceptor.logRequest(url.toString(), 'POST', headers, body);
+      loggingInterceptor.logRequest(
+          url.toString(), 'POST', headers, logBody ? body : '<redacted>');
       loggingInterceptor.logResponse(response);
       errorInterceptor.checkError(response);
       return response;
