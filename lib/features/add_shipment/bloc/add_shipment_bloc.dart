@@ -281,10 +281,11 @@ class AddShipmentBloc extends Bloc<AddShipmentEvent, AddShipmentState> {
       InitiatePaymentEvent event, Emitter<AddShipmentState> emit) async {
     emit(InitiatePaymentLoading());
     try {
-      final response = await _retryOperation(
-          () => addShipmentRepository.initiatePayment(event.awb,
-              event.paymentMethod, event.payerAccount, event.addedBy),
-          'initiatePayment');
+      // Single attempt on purpose: initiate is not idempotent. If a request
+      // reached the server but the response was lost, a retry would push a
+      // second payment prompt to the customer. The user retries explicitly.
+      final response = await addShipmentRepository.initiatePayment(
+          event.awb, event.paymentMethod, event.payerAccount, event.addedBy);
       emit(InitiatePaymentSuccess(message: response));
     } catch (e) {
       emit(InitiatePaymentFailure(errorMessage: e.toString()));

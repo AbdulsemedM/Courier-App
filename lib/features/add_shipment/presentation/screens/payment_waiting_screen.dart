@@ -1,7 +1,8 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:courier_app/core/theme/app_palette.dart';
+import 'package:courier_app/features/payment/data/payment_status_api.dart';
+import 'package:courier_app/features/payment/payment_status_poller.dart';
 import '../../bloc/add_shipment_bloc.dart';
 import '../../model/payment_invoice_model.dart';
 import '../../model/branch_model.dart';
@@ -27,25 +28,71 @@ class PaymentWaitingScreen extends StatefulWidget {
   State<PaymentWaitingScreen> createState() => _PaymentWaitingScreenState();
 }
 
-class _PaymentWaitingScreenState extends State<PaymentWaitingScreen> {
-  Timer? _pollingTimer;
+enum _PayPhase {
+  initiating,
+  initiateFailed,
+  polling,
+  success,
+  failed,
+  timedOut,
+  unknown,
+  error,
+}
+
+class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
+    with WidgetsBindingObserver {
+  final _statusApi = PaymentStatusApi();
+  late final PaymentStatusPoller _poller;
+
   PaymentInvoiceModel? _shipmentDetails;
-  bool _isLoading = true;
-  String? _errorMessage;
+  _PayPhase _phase = _PayPhase.initiating;
+  String? _message;
 
   @override
   void initState() {
     super.initState();
-    _startPolling();
-    // Automatically initiate payment when screen loads
-    _initiatePayment();
+    WidgetsBinding.instance.addObserver(this);
+    _poller = PaymentStatusPoller(
+      fetch: () => _statusApi.generalStatus(widget.trackingNumber),
+      onSuccess: (_) => _onPaid(),
+      onFailed: (_) => _setPhase(_PayPhase.failed,
+          'The payment did not go through. Retry, or collect it another way.'),
+      onTimeout: () => _setPhase(_PayPhase.timedOut,
+          'No confirmation after 10 minutes. Check again before retrying — '
+          'the customer may already have paid.'),
+      onUnknown: (status, _) => _setPhase(_PayPhase.unknown,
+          'Unexpected payment status: ${status.isEmpty ? '(empty)' : status}'),
+      onError: (e) => _setPhase(_PayPhase.error, _errorText(e)),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _fetchShipmentDetails();
+      _initiatePayment();
+    });
   }
 
-  void _initiatePayment() async {
-    // Small delay to ensure the screen is fully loaded
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _poller.pause();
+      case AppLifecycleState.resumed:
+        _poller.resume();
+      default:
+        break;
+    }
+  }
 
+  @override
+  void dispose() {
+    _poller.stop();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _initiatePayment() {
+    _setPhase(_PayPhase.initiating, null);
     context.read<AddShipmentBloc>().add(
           InitiatePaymentEvent(
             awb: widget.trackingNumber,
@@ -56,21 +103,40 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen> {
         );
   }
 
-  void _startPolling() {
-    // Fetch immediately
-    _fetchShipmentDetails();
-
-    // Then poll every 3 seconds
-    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-      _fetchShipmentDetails();
-    });
+  /// Restarts polling without sending a new payment request.
+  void _checkAgain() {
+    _setPhase(_PayPhase.polling, null);
+    _poller.start();
   }
 
   void _fetchShipmentDetails() {
-    if (!mounted) return;
     context.read<AddShipmentBloc>().add(
           FetchShipmentDetailsEvent(trackingNumber: widget.trackingNumber),
         );
+  }
+
+  void _onPaid() {
+    _setPhase(_PayPhase.success, null);
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            PrintShipmentScreen(trackingNumber: widget.trackingNumber),
+      ),
+    );
+  }
+
+  void _setPhase(_PayPhase phase, String? message) {
+    if (!mounted) return;
+    setState(() {
+      _phase = phase;
+      _message = message;
+    });
+  }
+
+  static String _errorText(Object e) {
+    final text = e.toString();
+    return text.startsWith('Exception: ') ? text.substring(11) : text;
   }
 
   String? _getBranchName(int? branchId) {
@@ -84,12 +150,6 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen> {
     } catch (e) {
       return null;
     }
-  }
-
-  @override
-  void dispose() {
-    _pollingTimer?.cancel();
-    super.dispose();
   }
 
   @override
@@ -109,74 +169,131 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen> {
       body: BlocListener<AddShipmentBloc, AddShipmentState>(
         listener: (context, state) {
           if (state is ShipmentDetailsFetched) {
-            setState(() {
-              _shipmentDetails = state.shipmentDetails;
-              _isLoading = false;
-              _errorMessage = null;
-            });
-
-            // Check if payment status is SUCCESS
-            if (state.shipmentDetails.paymentStatus == 'SUCCESS') {
-              _pollingTimer?.cancel();
-              Future.microtask(() {
-                if (mounted) {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => PrintShipmentScreen(
-                        trackingNumber: widget.trackingNumber,
-                      ),
-                    ),
-                  );
-                }
-              });
-            }
-          } else if (state is ShipmentDetailsFetchError) {
-            setState(() {
-              _isLoading = false;
-              _errorMessage = state.error;
-            });
-          } else if (state is FetchShipmentDetailsLoading) {
-            if (_shipmentDetails == null) {
-              setState(() {
-                _isLoading = true;
-              });
+            setState(() => _shipmentDetails = state.shipmentDetails);
+          } else if (_phase == _PayPhase.initiating) {
+            if (state is InitiatePaymentSuccess) {
+              _setPhase(_PayPhase.polling, null);
+              _poller.start();
+            } else if (state is InitiatePaymentFailure) {
+              _setPhase(
+                  _PayPhase.initiateFailed, _errorText(state.errorMessage));
             }
           }
         },
-        child: _isLoading && _shipmentDetails == null
-            ? const Center(child: CircularProgressIndicator())
-            : _errorMessage != null && _shipmentDetails == null
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: 64,
-                          color: BrandColors.dangerLight,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Error: $_errorMessage',
-                          style: const TextStyle(color: BrandColors.danger),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: _fetchShipmentDetails,
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  )
-                : _shipmentDetails == null
-                    ? const Center(child: Text('No shipment details available'))
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child:
-                            _buildShipmentCard(_shipmentDetails!, isDarkMode),
-                      ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              _buildStatusCard(),
+              const SizedBox(height: 24),
+              if (_shipmentDetails != null)
+                _buildShipmentCard(_shipmentDetails!, isDarkMode),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusCard() {
+    final waiting =
+        _phase == _PayPhase.initiating || _phase == _PayPhase.polling;
+    final (Color color, IconData icon, String title) = switch (_phase) {
+      _PayPhase.initiating => (
+          BrandColors.orange,
+          Icons.send_to_mobile,
+          'SENDING REQUEST'
+        ),
+      _PayPhase.polling => (BrandColors.orange, Icons.hourglass_empty, 'PENDING'),
+      _PayPhase.success => (BrandColors.success, Icons.check_circle, 'SUCCESS'),
+      _PayPhase.failed => (BrandColors.danger, Icons.cancel, 'FAILED'),
+      _PayPhase.initiateFailed => (
+          BrandColors.danger,
+          Icons.error_outline,
+          'REQUEST FAILED'
+        ),
+      _PayPhase.timedOut => (BrandColors.info, Icons.timer_off, 'NO CONFIRMATION'),
+      _PayPhase.unknown ||
+      _PayPhase.error =>
+        (BrandColors.info, Icons.help_outline, 'STATUS UNCLEAR'),
+    };
+    final subtitle = _message ??
+        switch (_phase) {
+          _PayPhase.initiating => 'Sending the payment request...',
+          _PayPhase.polling => 'Waiting for payment confirmation...',
+          _ => null,
+        };
+    final retry = _phase == _PayPhase.failed ||
+        _phase == _PayPhase.initiateFailed;
+    final checkAgain = _phase == _PayPhase.timedOut ||
+        _phase == _PayPhase.unknown ||
+        _phase == _PayPhase.error;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.3),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 64, color: Colors.white),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+              letterSpacing: 1.2,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 14, color: Colors.white70),
+            ),
+          ],
+          if (waiting) ...[
+            const SizedBox(height: 16),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            ),
+          ],
+          if (retry || checkAgain) ...[
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: retry ? _initiatePayment : _checkAgain,
+              icon: Icon(retry ? Icons.replay : Icons.refresh, color: color),
+              label: Text(
+                retry ? 'Retry payment' : 'Check again',
+                style: TextStyle(color: color, fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -188,80 +305,8 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen> {
         details.receiverBranch ??
         'N/A';
 
-    final isSuccess = details.paymentStatus == 'SUCCESS';
-    final isPending = details.paymentStatus == 'PENDING';
-
     return Column(
       children: [
-        // Payment Status Card
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: isSuccess
-                  ? [BrandColors.success, BrandColors.success]
-                  : isPending
-                      ? [BrandColors.orange, BrandColors.orange]
-                      : [BrandColors.info, BrandColors.info],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (isSuccess ? BrandColors.success : BrandColors.orange).withOpacity(0.3),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Icon(
-                isSuccess
-                    ? Icons.check_circle
-                    : isPending
-                        ? Icons.hourglass_empty
-                        : Icons.info,
-                size: 64,
-                color: Colors.white,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                details.paymentStatus ?? 'PENDING',
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              if (isPending) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  'Waiting for payment confirmation...',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.white70,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 24),
-
         // Tracking Number Card
         Card(
           elevation: 2,

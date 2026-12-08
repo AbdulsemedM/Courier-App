@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+import 'api_exception.dart';
+
 class ErrorInterceptor {
   void checkError(http.Response response) {
     if (response.statusCode < 400) return;
@@ -17,14 +19,16 @@ class ErrorInterceptor {
     }
 
     if (jsonMap != null) {
-      throw Exception(_messageFromErrorJson(jsonMap, response.statusCode));
+      throw ApiException(
+          response.statusCode, _messageFromErrorJson(jsonMap, response.statusCode));
     }
 
     final body = response.body.trim();
     if (body.isNotEmpty) {
-      throw Exception(body);
+      throw ApiException(response.statusCode, body);
     }
-    throw Exception(_statusFallbackMessage(response.statusCode));
+    throw ApiException(
+        response.statusCode, _statusFallbackMessage(response.statusCode));
   }
 
   String _messageFromErrorJson(Map<String, dynamic> data, int statusCode) {
