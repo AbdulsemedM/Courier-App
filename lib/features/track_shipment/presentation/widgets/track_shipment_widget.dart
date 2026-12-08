@@ -105,6 +105,7 @@ class TrackShipmentWidgets {
     List<BranchesModel>? branches,
     Function(String awb)? onDeliver,
     Function(String awb)? onPay,
+    Function(String awb)? onChangePaymentMethod,
     bool isPaymentActionLoading = false,
   }) {
     final mainShipment = shipments.first;
@@ -115,6 +116,11 @@ class TrackShipmentWidgets {
       shipmentStatusLabel: latestShipment.statusDescription,
       paymentStatus: paymentShipment.paymentStatus,
       paymentMode: paymentShipment.method,
+    );
+    // Post-delivery payment method change (spec 9): DEL shipments only.
+    final canChangePaymentMethod = ShipmentStatusHelper.isAlreadyDelivered(
+      shipmentStatusCode: latestShipment.statusCode,
+      shipmentStatusLabel: latestShipment.statusDescription,
     );
     final canDeliver = !canPay &&
         ShipmentStatusHelper.shouldShowDeliverAction(
@@ -144,6 +150,20 @@ class TrackShipmentWidgets {
                 shipment: mainShipment,
                 onPay: onPay,
                 isLoading: isPaymentActionLoading,
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (canChangePaymentMethod && onChangePaymentMethod != null) ...[
+              OutlinedButton.icon(
+                onPressed: () => onChangePaymentMethod(mainShipment.awb),
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Change payment method'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
             ],

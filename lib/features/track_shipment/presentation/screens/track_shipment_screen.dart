@@ -1,4 +1,5 @@
 import 'package:courier_app/features/payment/collect_payment.dart';
+import 'package:courier_app/features/payment/method_change/payment_method_change_screen.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -326,6 +327,16 @@ class _TrackShipmentScreenState extends State<TrackShipmentScreen> {
     _refreshTrackingForAwb(awb, preservePreviousData: true);
     // COD at destination: paid → straight into the Deliver workflow.
     if (result.isCod) _handleDeliver(awb);
+  }
+
+  Future<void> _handleChangePaymentMethod(String awb) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PaymentMethodChangeScreen(awb: awb),
+      ),
+    );
+    if (mounted) _refreshTrackingForAwb(awb, preservePreviousData: true);
   }
 
   void _handleDeliver(String awb) {
@@ -675,6 +686,7 @@ class _TrackShipmentScreenState extends State<TrackShipmentScreen> {
                               branches: branches,
                               onDeliver: _handleDeliver,
                               onPay: _handlePay,
+                              onChangePaymentMethod: _handleChangePaymentMethod,
                               isPaymentActionLoading: isPaymentActionLoading,
                             );
                           },
