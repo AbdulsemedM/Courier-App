@@ -57,7 +57,8 @@ class PaymentMethodsKillSwitch {
 /// Fetches the kill-switch fresh each time a payment form opens.
 class PaymentMethodsKillSwitchService {
   /// Absolute URL of the web dashboard's `/config/payment-methods.json`.
-  /// While empty, the fail-safe applies: QPay off, everything else on.
+  /// While empty, no remote switch-off exists and every method is on
+  /// (QPay included). Once set, a failed fetch applies the fail-safe.
   static const configUrl = '';
 
   PaymentMethodsKillSwitchService({
@@ -71,9 +72,10 @@ class PaymentMethodsKillSwitchService {
   final String _url;
   final Duration timeout;
 
-  /// Never throws: any failure returns [PaymentMethodsKillSwitch.failSafe].
+  /// Never throws: with no URL every method is on; with a URL, any failure
+  /// returns [PaymentMethodsKillSwitch.failSafe].
   Future<PaymentMethodsKillSwitch> fetch() async {
-    if (_url.isEmpty) return PaymentMethodsKillSwitch.failSafe;
+    if (_url.isEmpty) return const PaymentMethodsKillSwitch();
     try {
       // Bypass HTTP caches, as the web does with `cache: 'no-store'`.
       final uri = Uri.parse(_url).replace(queryParameters: {

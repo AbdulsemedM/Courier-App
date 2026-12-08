@@ -106,7 +106,7 @@ void main() {
       }
     });
 
-    test('empty URL uses the fail-safe without a request', () async {
+    test('empty URL enables every method without a request', () async {
       var calls = 0;
       final ks = await PaymentMethodsKillSwitchService(
         url: '',
@@ -116,7 +116,9 @@ void main() {
         }),
       ).fetch();
       expect(calls, 0);
-      expect(ks.isMethodDisabled('QPAY'), isTrue);
+      expect(ks.isMethodDisabled('QPAY'), isFalse);
+      expect(ks.qpayQrDisabled, isFalse);
+      expect(ks.qpayRtpDisabled, isFalse);
     });
   });
 }
