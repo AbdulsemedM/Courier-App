@@ -1,8 +1,7 @@
 // import 'package:courier_app/features/home_screen/presentation/screen/home_screen.dart';
-import 'package:courier_app/configuration/auth_service.dart';
+import 'package:courier_app/features/payment/collect_payment.dart';
 import 'package:courier_app/features/add_shipment/bloc/add_shipment_bloc.dart';
 import 'package:courier_app/features/add_shipment/presentation/screens/print_shipment_screen.dart';
-import 'package:courier_app/features/pay_by_awb/presentation/widgets/process_payment_dialog.dart';
 // import 'package:courier_app/features/add_shipment/bloc/add_shipment_event.dart';
 // import 'package:courier_app/features/add_shipment/data/repository/add_shipment_repository.dart';
 import 'package:flutter/material.dart';
@@ -26,30 +25,16 @@ class PaymentScreen extends StatefulWidget {
 
 class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _onPayNowPressed() async {
-    final bloc = context.read<AddShipmentBloc>();
-    final result = await showProcessPaymentDialog(
-      context: context,
-      awb: widget.trackingNumber,
+    final result =
+        await collectShipmentPayment(context, awb: widget.trackingNumber);
+    if (!mounted || !result.paid) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            PrintShipmentScreen(trackingNumber: widget.trackingNumber),
+      ),
     );
-    if (result == null || !mounted) return;
-
-    final formAddedBy = widget.formData['addedBy'];
-    final addedBy = formAddedBy is int
-        ? formAddedBy
-        : int.tryParse(formAddedBy?.toString() ?? '') ??
-            int.tryParse(await AuthService().getUserId() ?? '') ??
-            0;
-
-    if (!mounted) return;
-
-    bloc.add(
-          InitiatePaymentEvent(
-            awb: widget.trackingNumber,
-            paymentMethod: result.paymentMethod,
-            payerAccount: result.payerAccount,
-            addedBy: addedBy,
-          ),
-        );
   }
 
   Widget _buildInfoRow(String label, String value, {bool highlight = false}) {

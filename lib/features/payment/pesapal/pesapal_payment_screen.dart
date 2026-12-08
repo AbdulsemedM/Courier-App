@@ -20,6 +20,7 @@ class PesapalPaymentScreen extends StatefulWidget {
     required this.awb,
     required this.payerAccount,
     required this.addedBy,
+    this.onPaid,
   });
 
   final String awb;
@@ -27,6 +28,9 @@ class PesapalPaymentScreen extends StatefulWidget {
   /// Normalized `09…` phone, or empty when none was entered.
   final String payerAccount;
   final int addedBy;
+
+  /// Called on SUCCESS. Defaults to replacing this screen with the printout.
+  final void Function(BuildContext context)? onPaid;
 
   @override
   State<PesapalPaymentScreen> createState() => _PesapalPaymentScreenState();
@@ -42,6 +46,7 @@ class _PesapalPaymentScreenState extends State<PesapalPaymentScreen>
   String? _message;
   WebViewController? _web;
   int _loadProgress = 0;
+  bool _paid = false;
 
   @override
   void initState() {
@@ -139,6 +144,15 @@ class _PesapalPaymentScreenState extends State<PesapalPaymentScreen>
 
   void _onPaid() {
     if (!mounted) return;
+    final onPaid = widget.onPaid;
+    if (onPaid != null) {
+      // Let PopScope rebuild with canPop = true before the caller pops.
+      setState(() => _paid = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) onPaid(context);
+      });
+      return;
+    }
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -185,7 +199,7 @@ class _PesapalPaymentScreenState extends State<PesapalPaymentScreen>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _phase != _Phase.paying,
+      canPop: _paid || _phase != _Phase.paying,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final navigator = Navigator.of(context);

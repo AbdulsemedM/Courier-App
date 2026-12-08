@@ -24,9 +24,12 @@ enum _Option { qr, rtp }
 /// The screen is bound to a single AWB for its whole life and stops every
 /// timer on dispose, which is what the web's AWB guard protects against.
 class QpayPaymentScreen extends StatefulWidget {
-  const QpayPaymentScreen({super.key, required this.awb});
+  const QpayPaymentScreen({super.key, required this.awb, this.onPaid});
 
   final String awb;
+
+  /// Called on SUCCESS. Defaults to replacing this screen with the printout.
+  final void Function(BuildContext context)? onPaid;
 
   @override
   State<QpayPaymentScreen> createState() => _QpayPaymentScreenState();
@@ -404,6 +407,12 @@ class _QpayPaymentScreenState extends State<QpayPaymentScreen>
 
   void _onPaid() {
     if (!mounted) return;
+    final onPaid = widget.onPaid;
+    if (onPaid != null) {
+      _syncTimer?.cancel();
+      onPaid(context);
+      return;
+    }
     _syncTimer?.cancel();
     Navigator.pushReplacement(
       context,

@@ -1,8 +1,8 @@
+import 'package:courier_app/features/payment/collect_payment.dart';
 import 'package:courier_app/configuration/auth_service.dart';
 import 'package:courier_app/features/add_shipment/bloc/add_shipment_bloc.dart';
 import 'package:courier_app/features/add_shipment/presentation/screens/print_shipment_screen.dart';
 import 'package:courier_app/features/add_shipment/model/payment_invoice_model.dart';
-import 'package:courier_app/features/pay_by_awb/presentation/widgets/process_payment_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:courier_app/core/theme/app_palette.dart';
@@ -60,21 +60,26 @@ class _PayByAwbScreenState extends State<PayByAwbScreen> {
       return;
     }
 
-    final bloc = context.read<AddShipmentBloc>();
-    final result = await showProcessPaymentDialog(context: context, awb: awb);
-    if (result == null || !mounted) return;
+    final result = await collectShipmentPayment(context, awb: awb);
+    if (!mounted || !result.paid) return;
 
-    final userId = int.tryParse(await authService.getUserId() ?? '') ?? 0;
-    if (!mounted) return;
-
-    bloc.add(
-          InitiatePaymentEvent(
-            awb: awb,
-            paymentMethod: result.paymentMethod,
-            payerAccount: result.payerAccount,
-            addedBy: userId,
-          ),
-        );
+    if (result.isCod) {
+      // Opened from a list: go back so the caller can start Deliver.
+      if (widget.initialAwb != null && Navigator.canPop(context)) {
+        Navigator.pop(context, true);
+      } else {
+        context
+            .read<AddShipmentBloc>()
+            .add(FetchShipmentDetailsEvent(trackingNumber: awb));
+      }
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PrintShipmentScreen(trackingNumber: awb),
+      ),
+    );
   }
 
   Widget _buildInfoRow(String label, String value, {bool highlight = false}) {

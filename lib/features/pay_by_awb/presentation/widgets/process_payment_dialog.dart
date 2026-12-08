@@ -1,6 +1,10 @@
 import 'package:courier_app/core/theme/app_palette.dart';
 import 'package:courier_app/features/add_shipment/bloc/add_shipment_bloc.dart';
+import 'package:courier_app/core/utils/ethiopian_phone_normalizer.dart';
 import 'package:courier_app/features/add_shipment/model/payment_method_model.dart';
+import 'package:courier_app/features/payment/data/payment_methods_kill_switch.dart';
+import 'package:courier_app/features/payment/payment_method_policy.dart';
+import 'package:courier_app/features/payment/qpay/qpay_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -14,25 +18,55 @@ class ProcessPaymentResult {
   });
 }
 
+/// Wallets push a prompt to the payer's phone, so it is required.
+/// CASH and QPAY need none; Pesapal takes it optionally (spec 7.1).
 bool processPaymentRequiresPayerAccount(String method) {
-  return method.trim().toUpperCase() != 'CASH';
+  final m = method.trim().toUpperCase();
+  return m != 'CASH' && m != 'QPAY' && m != 'PESAPAL';
 }
 
+bool processPaymentAcceptsPayerAccount(String method) {
+  final m = method.trim().toUpperCase();
+  return m != 'CASH' && m != 'QPAY';
+}
+
+/// Methods allowed to finish an AWB already partly paid via QPay (5.2.2).
+const qpayRemainderMethods = {'QPAY', 'EBIRRCOOP', 'EBIRRKAAFI'};
+
+/// Use `collectShipmentPayment`, which loads [userBranchId], [killSwitch]
+/// and [splitPlan] and routes the result.
 Future<ProcessPaymentResult?> showProcessPaymentDialog({
   required BuildContext context,
   required String awb,
+  int? userBranchId,
+  PaymentMethodsKillSwitch killSwitch = PaymentMethodsKillSwitch.failSafe,
+  QpaySplitPlan? splitPlan,
 }) {
   return showDialog<ProcessPaymentResult>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => ProcessPaymentDialog(awb: awb),
+    builder: (_) => ProcessPaymentDialog(
+      awb: awb,
+      userBranchId: userBranchId,
+      killSwitch: killSwitch,
+      splitPlan: splitPlan,
+    ),
   );
 }
 
 class ProcessPaymentDialog extends StatefulWidget {
   final String awb;
+  final int? userBranchId;
+  final PaymentMethodsKillSwitch killSwitch;
+  final QpaySplitPlan? splitPlan;
 
-  const ProcessPaymentDialog({super.key, required this.awb});
+  const ProcessPaymentDialog({
+    super.key,
+    required this.awb,
+    this.userBranchId,
+    this.killSwitch = PaymentMethodsKillSwitch.failSafe,
+    this.splitPlan,
+  });
 
   @override
   State<ProcessPaymentDialog> createState() => _ProcessPaymentDialogState();
@@ -75,26 +109,32 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
     bloc.add(FetchPaymentMethods(false));
   }
 
+  bool get _partlyPaid => widget.splitPlan?.partiallyPaid ?? false;
+
+  /// Branch policy (no DELIVERY, no CASH at cash-disabled branches) and the
+  /// QPay partial-payment lock. Kill-switched methods stay, disabled.
   void _applyMethods(List<PaymentMethodModel> methods) {
-    final usable = methods
-        .where((m) => m.method != null && m.method!.trim().isNotEmpty)
-        .toList();
-    if (usable.isEmpty) return;
+    final usable = methods.where((m) {
+      final code = PaymentMethodPolicy.codeOf(m);
+      if (code.isEmpty || m.method == null) return false;
+      if (!PaymentMethodPolicy.isSelectable(code,
+          branchId: widget.userBranchId)) {
+        return false;
+      }
+      return !_partlyPaid || qpayRemainderMethods.contains(code);
+    }).toList();
 
     setState(() {
       _methods = usable;
-      _selectedMethod ??= _defaultMethod(usable);
+      // No default selection (spec 3.4).
+      if (_selectedMethod != null &&
+          !usable.any((m) => m.method!.trim() == _selectedMethod)) {
+        _selectedMethod = null;
+      }
     });
   }
 
-  String _defaultMethod(List<PaymentMethodModel> methods) {
-    for (final method in methods) {
-      if (method.method?.trim().toUpperCase() == 'CASH') {
-        return method.method!.trim();
-      }
-    }
-    return methods.first.method!.trim();
-  }
+  bool _isOff(String code) => widget.killSwitch.isMethodDisabled(code);
 
   InputDecoration _fieldDecoration({required String label}) {
     return InputDecoration(
@@ -136,14 +176,19 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
     }
 
     var payerAccount = '';
-    if (processPaymentRequiresPayerAccount(method)) {
-      payerAccount = _payerPhoneController.text.trim();
-      if (payerAccount.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Please enter payer phone number.'),
-          ),
-        );
+    final typed = _payerPhoneController.text.trim();
+    if (processPaymentRequiresPayerAccount(method) && typed.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter payer phone number.')),
+      );
+      return;
+    }
+    if (processPaymentAcceptsPayerAccount(method) && typed.isNotEmpty) {
+      try {
+        payerAccount = EthiopianPhoneNormalizer.normalize(typed);
+      } catch (e) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
         return;
       }
     }
@@ -224,8 +269,10 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
                       );
                     }
 
-                    final showPhone = _selectedMethod != null &&
-                        processPaymentRequiresPayerAccount(_selectedMethod!);
+                    final selected = _selectedMethod?.toUpperCase();
+                    final showPhone = selected != null &&
+                        processPaymentAcceptsPayerAccount(selected);
+                    final plan = widget.splitPlan;
 
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -241,14 +288,22 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
                           ),
                           iconEnabledColor: _palette.textSecondary,
                           decoration: _fieldDecoration(label: 'Payment Method'),
+                          hint: const Text('Select a payment method'),
                           items: _methods.map((method) {
                             final code = method.method!.trim();
+                            final off = _isOff(code);
                             return DropdownMenuItem<String>(
                               value: code,
+                              enabled: !off,
                               child: Text(
-                                code,
+                                off
+                                    ? '$code — ${widget.killSwitch.message}'
+                                    : code,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: _palette.textPrimary,
+                                  color: off
+                                      ? _palette.textSecondary
+                                      : _palette.textPrimary,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -258,13 +313,26 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
                             setState(() {
                               _selectedMethod = value;
                               if (value != null &&
-                                  !processPaymentRequiresPayerAccount(
+                                  !processPaymentAcceptsPayerAccount(
                                       value)) {
                                 _payerPhoneController.clear();
                               }
                             });
                           },
                         ),
+                        if (_partlyPaid && plan != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            'Partly paid via QPay (${plan.paid.toStringAsFixed(2)} of '
+                            '${plan.total.toStringAsFixed(2)} ETB). Finish with QPay QR '
+                            'parts or eBirr.'
+                            '${selected != null && selected.startsWith('EBIRR') ? ' eBirr will request only ${plan.remaining.toStringAsFixed(2)} ETB.' : ''}',
+                            style: const TextStyle(
+                              color: BrandColors.warningDeep,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                         if (showPhone) ...[
                           const SizedBox(height: 16),
                           TextField(
@@ -276,7 +344,10 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
                               fontWeight: FontWeight.w500,
                             ),
                             decoration: _fieldDecoration(
-                              label: 'Payer phone number',
+                              label: processPaymentRequiresPayerAccount(
+                                      selected)
+                                  ? 'Payer phone number'
+                                  : 'Payer phone number (optional)',
                             ),
                           ),
                         ],

@@ -1,12 +1,11 @@
+import 'package:courier_app/features/payment/collect_payment.dart';
 import 'dart:async';
 import 'dart:io';
 
 import 'package:courier_app/app/utils/dialog_utils.dart';
-import 'package:courier_app/configuration/auth_service.dart';
 import 'package:courier_app/core/services/scanner_service.dart';
 import 'package:courier_app/features/add_shipment/bloc/add_shipment_bloc.dart'
     hide FetchBranches;
-import 'package:courier_app/features/pay_by_awb/presentation/widgets/process_payment_dialog.dart';
 import 'package:courier_app/features/track_order/presentation/widgets/track_order_widget.dart';
 import 'package:courier_app/features/branches/bloc/branches_bloc.dart';
 import 'package:courier_app/features/branches/model/branches_model.dart';
@@ -322,20 +321,11 @@ class _TrackShipmentScreenState extends State<TrackShipmentScreen> {
   }
 
   Future<void> _handlePay(String awb) async {
-    final result = await showProcessPaymentDialog(context: context, awb: awb);
-    if (result == null || !mounted) return;
-
-    final userId = int.tryParse(await AuthService().getUserId() ?? '') ?? 0;
-    if (!mounted) return;
-
-    context.read<AddShipmentBloc>().add(
-          InitiatePaymentEvent(
-            awb: awb,
-            paymentMethod: result.paymentMethod,
-            payerAccount: result.payerAccount,
-            addedBy: userId,
-          ),
-        );
+    final result = await collectShipmentPayment(context, awb: awb);
+    if (!mounted || !result.paid) return;
+    _refreshTrackingForAwb(awb, preservePreviousData: true);
+    // COD at destination: paid → straight into the Deliver workflow.
+    if (result.isCod) _handleDeliver(awb);
   }
 
   void _handleDeliver(String awb) {

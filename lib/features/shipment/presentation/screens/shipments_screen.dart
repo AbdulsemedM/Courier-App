@@ -94,13 +94,15 @@ class _ShipmentsScreenState extends State<ShipmentsScreen> {
     }
   }
 
-  void _handlePay(String awb) {
-    Navigator.push(
+  Future<void> _handlePay(String awb) async {
+    final paidCod = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (context) => PayByAwbScreen(initialAwb: awb),
       ),
     );
+    // PayByAwbScreen pops true after a COD payment: continue to Deliver.
+    if (paidCod == true && mounted) _handleDeliver(awb);
   }
 
   void _handleDeliver(String awb) {

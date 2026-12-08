@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:courier_app/core/theme/app_palette.dart';
+import 'package:courier_app/features/payment/data/payment_initiate_api.dart';
 import 'package:courier_app/features/payment/data/payment_status_api.dart';
 import 'package:courier_app/features/payment/payment_status_poller.dart';
 import '../../bloc/add_shipment_bloc.dart';
@@ -15,13 +16,17 @@ class PaymentWaitingScreen extends StatefulWidget {
   final String payerAccount;
   final int addedBy;
 
+  /// Called on SUCCESS. Defaults to replacing this screen with the printout.
+  final void Function(BuildContext context)? onPaid;
+
   const PaymentWaitingScreen({
     super.key,
     required this.trackingNumber,
-    required this.branches,
+    this.branches = const [],
     required this.paymentMethod,
     required this.payerAccount,
     required this.addedBy,
+    this.onPaid,
   });
 
   @override
@@ -42,6 +47,7 @@ enum _PayPhase {
 class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
     with WidgetsBindingObserver {
   final _statusApi = PaymentStatusApi();
+  final _initiateApi = PaymentInitiateApi();
   late final PaymentStatusPoller _poller;
 
   PaymentInvoiceModel? _shipmentDetails;
@@ -91,16 +97,21 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
     super.dispose();
   }
 
-  void _initiatePayment() {
+  Future<void> _initiatePayment() async {
     _setPhase(_PayPhase.initiating, null);
-    context.read<AddShipmentBloc>().add(
-          InitiatePaymentEvent(
-            awb: widget.trackingNumber,
-            paymentMethod: widget.paymentMethod,
-            payerAccount: widget.payerAccount,
-            addedBy: widget.addedBy,
-          ),
-        );
+    try {
+      await _initiateApi.initiate(
+        awb: widget.trackingNumber,
+        paymentMethod: widget.paymentMethod,
+        payerAccount: widget.payerAccount,
+        addedBy: widget.addedBy,
+      );
+      if (!mounted) return;
+      _setPhase(_PayPhase.polling, null);
+      _poller.start();
+    } catch (e) {
+      _setPhase(_PayPhase.initiateFailed, _errorText(e));
+    }
   }
 
   /// Restarts polling without sending a new payment request.
@@ -109,14 +120,24 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
     _poller.start();
   }
 
-  void _fetchShipmentDetails() {
-    context.read<AddShipmentBloc>().add(
-          FetchShipmentDetailsEvent(trackingNumber: widget.trackingNumber),
-        );
+  /// Display only; failures just leave the details hidden.
+  Future<void> _fetchShipmentDetails() async {
+    try {
+      final details = await context
+          .read<AddShipmentBloc>()
+          .addShipmentRepository
+          .fetchShipmentDetails(widget.trackingNumber);
+      if (mounted) setState(() => _shipmentDetails = details);
+    } catch (_) {}
   }
 
   void _onPaid() {
     _setPhase(_PayPhase.success, null);
+    final onPaid = widget.onPaid;
+    if (onPaid != null) {
+      onPaid(context);
+      return;
+    }
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -166,30 +187,15 @@ class _PaymentWaitingScreenState extends State<PaymentWaitingScreen>
         backgroundColor: context.palette.appBarBackground,
         elevation: 0,
       ),
-      body: BlocListener<AddShipmentBloc, AddShipmentState>(
-        listener: (context, state) {
-          if (state is ShipmentDetailsFetched) {
-            setState(() => _shipmentDetails = state.shipmentDetails);
-          } else if (_phase == _PayPhase.initiating) {
-            if (state is InitiatePaymentSuccess) {
-              _setPhase(_PayPhase.polling, null);
-              _poller.start();
-            } else if (state is InitiatePaymentFailure) {
-              _setPhase(
-                  _PayPhase.initiateFailed, _errorText(state.errorMessage));
-            }
-          }
-        },
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              _buildStatusCard(),
-              const SizedBox(height: 24),
-              if (_shipmentDetails != null)
-                _buildShipmentCard(_shipmentDetails!, isDarkMode),
-            ],
-          ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            _buildStatusCard(),
+            const SizedBox(height: 24),
+            if (_shipmentDetails != null)
+              _buildShipmentCard(_shipmentDetails!, isDarkMode),
+          ],
         ),
       ),
     );
