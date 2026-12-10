@@ -94,7 +94,6 @@ Future<CollectPaymentResult> collectShipmentPayment(
   final choice = await showProcessPaymentDialog(
     context: context,
     awb: awb,
-    userBranchId: branchId,
     killSwitch: killSwitch,
     splitPlan: plan,
   );

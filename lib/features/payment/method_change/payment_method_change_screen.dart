@@ -65,7 +65,6 @@ class _PaymentMethodChangeScreenState extends State<PaymentMethodChangeScreen> {
   List<PaymentModeModel> _modes = [];
   List<PaymentMethodModel> _methods = [];
   int? _userId;
-  int? _branchId;
   TellerStatus _teller = TellerStatus.none;
   String? _tellerError;
   List<PaymentMethodChange>? _history;
@@ -100,9 +99,8 @@ class _PaymentMethodChangeScreenState extends State<PaymentMethodChangeScreen> {
       final results = await Future.wait<Object?>([
         repo.fetchShipmentDetails(widget.awb),
         repo.fetchPaymentModes(false),
-        repo.fetchPaymentMethods(false),
+        repo.fetchPaymentMethods(),
         auth.getUserId(),
-        auth.getBranch(),
       ]);
       final invoice = results[0] as PaymentInvoiceModel;
       final userId = int.tryParse((results[3] as String?) ?? '');
@@ -127,7 +125,6 @@ class _PaymentMethodChangeScreenState extends State<PaymentMethodChangeScreen> {
             .toList();
         _methods = results[2] as List<PaymentMethodModel>;
         _userId = userId;
-        _branchId = int.tryParse((results[4] as String?) ?? '');
         _teller = teller;
         _tellerError = tellerError;
         _loading = false;
@@ -153,12 +150,11 @@ class _PaymentMethodChangeScreenState extends State<PaymentMethodChangeScreen> {
     }
   }
 
-  /// No DELIVERY; no CASH at cash-disabled branches.
+  /// The server's (branch-filtered) list minus DELIVERY.
   List<PaymentMethodModel> get _selectableMethods => _methods
       .where((m) =>
           m.id != null &&
-          PaymentMethodPolicy.isSelectable(PaymentMethodPolicy.codeOf(m),
-              branchId: _branchId))
+          PaymentMethodPolicy.isSelectable(PaymentMethodPolicy.codeOf(m)))
       .toList();
 
   PaymentMethodModel? get _cashMethod {

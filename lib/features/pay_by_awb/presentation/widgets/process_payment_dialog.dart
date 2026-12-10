@@ -33,12 +33,11 @@ bool processPaymentAcceptsPayerAccount(String method) {
 /// Methods allowed to finish an AWB already partly paid via QPay (5.2.2).
 const qpayRemainderMethods = {'QPAY', 'EBIRRCOOP', 'EBIRRKAAFI'};
 
-/// Use `collectShipmentPayment`, which loads [userBranchId], [killSwitch]
-/// and [splitPlan] and routes the result.
+/// Use `collectShipmentPayment`, which loads [killSwitch] and [splitPlan]
+/// and routes the result.
 Future<ProcessPaymentResult?> showProcessPaymentDialog({
   required BuildContext context,
   required String awb,
-  int? userBranchId,
   PaymentMethodsKillSwitch killSwitch = PaymentMethodsKillSwitch.failSafe,
   QpaySplitPlan? splitPlan,
 }) {
@@ -47,7 +46,6 @@ Future<ProcessPaymentResult?> showProcessPaymentDialog({
     barrierDismissible: false,
     builder: (_) => ProcessPaymentDialog(
       awb: awb,
-      userBranchId: userBranchId,
       killSwitch: killSwitch,
       splitPlan: splitPlan,
     ),
@@ -56,14 +54,12 @@ Future<ProcessPaymentResult?> showProcessPaymentDialog({
 
 class ProcessPaymentDialog extends StatefulWidget {
   final String awb;
-  final int? userBranchId;
   final PaymentMethodsKillSwitch killSwitch;
   final QpaySplitPlan? splitPlan;
 
   const ProcessPaymentDialog({
     super.key,
     required this.awb,
-    this.userBranchId,
     this.killSwitch = PaymentMethodsKillSwitch.failSafe,
     this.splitPlan,
   });
@@ -98,29 +94,19 @@ class _ProcessPaymentDialogState extends State<ProcessPaymentDialog> {
     if (_requestedMethods) return;
     _requestedMethods = true;
 
-    final bloc = context.read<AddShipmentBloc>();
-    final state = bloc.state;
-    if (state is FetchPaymentMethodsSuccess &&
-        state.paymentMethods.isNotEmpty) {
-      _applyMethods(state.paymentMethods);
-      return;
-    }
-
-    bloc.add(FetchPaymentMethods(false));
+    // Always reload: the server filters the list by the user's branch.
+    context.read<AddShipmentBloc>().add(FetchPaymentMethods());
   }
 
   bool get _partlyPaid => widget.splitPlan?.partiallyPaid ?? false;
 
-  /// Branch policy (no DELIVERY, no CASH at cash-disabled branches) and the
-  /// QPay partial-payment lock. Kill-switched methods stay, disabled.
+  /// The server's list minus DELIVERY, plus the QPay partial-payment lock.
+  /// Kill-switched methods stay, disabled.
   void _applyMethods(List<PaymentMethodModel> methods) {
     final usable = methods.where((m) {
       final code = PaymentMethodPolicy.codeOf(m);
       if (code.isEmpty || m.method == null) return false;
-      if (!PaymentMethodPolicy.isSelectable(code,
-          branchId: widget.userBranchId)) {
-        return false;
-      }
+      if (!PaymentMethodPolicy.isSelectable(code)) return false;
       return !_partlyPaid || qpayRemainderMethods.contains(code);
     }).toList();
 

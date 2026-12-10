@@ -23,12 +23,12 @@ class FetchDeliveryTypes extends AddShipmentEvent {
   List<Object> get props => [sync];
 }
 
+/// Always loads the branch-filtered list from the server (never cached).
 class FetchPaymentMethods extends AddShipmentEvent {
-  final bool sync;
-  FetchPaymentMethods(this.sync);
+  FetchPaymentMethods();
 
   @override
-  List<Object> get props => [sync];
+  List<Object> get props => [];
 }
 
 class FetchPaymentModes extends AddShipmentEvent {

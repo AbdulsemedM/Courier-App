@@ -144,7 +144,7 @@ class _AddShipmentScreenState extends State<AddShipmentScreen> {
       await Future.delayed(const Duration(milliseconds: 500));
       // Batch 2: Payment related data
       // final bloc = context.read<AddShipmentBloc>();
-      bloc.add(FetchPaymentMethods(sync));
+      bloc.add(FetchPaymentMethods());
       bloc.add(FetchPaymentModes(sync));
 
       // Small delay between batches

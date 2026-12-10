@@ -117,7 +117,7 @@ class AddShipmentBloc extends Bloc<AddShipmentEvent, AddShipmentState> {
     emit(FetchPaymentMethodsLoading());
     try {
       final paymentMethods = await _retryOperation(
-          () => addShipmentRepository.fetchPaymentMethods(event.sync),
+          () => addShipmentRepository.fetchPaymentMethods(),
           'fetchPaymentMethods');
       emit(FetchPaymentMethodsSuccess(paymentMethods: paymentMethods));
     } catch (e) {

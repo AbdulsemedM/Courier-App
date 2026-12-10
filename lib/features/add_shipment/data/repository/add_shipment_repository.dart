@@ -96,21 +96,14 @@ class AddShipmentRepository {
     }
   }
 
-  Future<List<PaymentMethodModel>> fetchPaymentMethods(bool sync) async {
+  /// Always fetched live, never cached: the backend filters the list by the
+  /// logged-in user's branch (e.g. no CASH at digital-only branches), so the
+  /// app shows exactly what it returns.
+  Future<List<PaymentMethodModel>> fetchPaymentMethods() async {
     try {
-      // Try to get from cache first
-      if (sync == false) {
-        final cachedData = await cacheService.getData('payment_methods');
-        if (cachedData != null) {
-          print("payment methods from cache");
-          final paymentMethods = (cachedData as List)
-              .map((method) => PaymentMethodModel.fromJson(method))
-              .toList();
-          return paymentMethods;
-        }
-      }
+      // Drop the list older app versions cached on the device.
+      await cacheService.clearCache('payment_methods');
 
-      // If not in cache, fetch from API
       final fetchedPaymentMethods =
           await addShipmentDataProvider.fetchPaymentMethods();
       final data = jsonDecode(fetchedPaymentMethods);
@@ -121,8 +114,6 @@ class AddShipmentRepository {
         final paymentMethods = (data['data'] as List)
             .map((method) => PaymentMethodModel.fromJson(method))
             .toList();
-        // Save to cache
-        await cacheService.saveData('payment_methods', data['data']);
         return paymentMethods;
       } else {
         throw "Invalid response format: Expected a list";

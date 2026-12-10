@@ -1,4 +1,3 @@
-import 'package:courier_app/configuration/auth_service.dart';
 import 'package:courier_app/configuration/payment_service.dart';
 import 'package:courier_app/features/add_shipment/bloc/add_shipment_bloc.dart';
 import 'package:courier_app/features/add_shipment/model/estimated_rate_model.dart';
@@ -41,9 +40,6 @@ class _ThirdPageState extends State<ThirdPage> {
   double? rate;
   EstimatedRateModel? cachedEstimatedRate;
 
-  /// Logged-in user's branch, for the cash-disabled branch rule.
-  int? _userBranchId;
-
   /// Fail-safe until the remote config arrives.
   PaymentMethodsKillSwitch _killSwitch = PaymentMethodsKillSwitch.failSafe;
 
@@ -57,25 +53,20 @@ class _ThirdPageState extends State<ThirdPage> {
   }
 
   Future<void> _loadPaymentRules() async {
-    final results = await Future.wait<Object?>([
-      AuthService().getBranch(),
-      PaymentMethodsKillSwitchService().fetch(),
-    ]);
+    final killSwitch = await PaymentMethodsKillSwitchService().fetch();
     if (!mounted) return;
     setState(() {
-      _userBranchId = int.tryParse((results[0] as String?) ?? '');
-      _killSwitch = results[1] as PaymentMethodsKillSwitch;
+      _killSwitch = killSwitch;
       _dropUnavailableSelection();
     });
   }
 
-  /// Methods the teller may see: no `DELIVERY`, no `CASH` at
-  /// cash-disabled branches. Kill-switched ones stay visible but disabled.
+  /// The server's list (already filtered by the user's branch) minus
+  /// `DELIVERY`. Kill-switched ones stay visible but disabled.
   List<PaymentMethodModel> get _visiblePaymentMethods => widget.paymentMethods
       .where((m) =>
           m.id != null &&
-          PaymentMethodPolicy.isSelectable(PaymentMethodPolicy.codeOf(m),
-              branchId: _userBranchId))
+          PaymentMethodPolicy.isSelectable(PaymentMethodPolicy.codeOf(m)))
       .toList();
 
   bool _isKillSwitched(PaymentMethodModel m) =>

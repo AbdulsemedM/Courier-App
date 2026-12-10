@@ -11,18 +11,14 @@ void main() {
   group('PaymentMethodPolicy', () {
     test('DELIVERY is never selectable', () {
       expect(PaymentMethodPolicy.isSelectable('DELIVERY'), isFalse);
-      expect(PaymentMethodPolicy.isSelectable(' delivery ', branchId: 1),
-          isFalse);
+      expect(PaymentMethodPolicy.isSelectable(' delivery '), isFalse);
     });
 
-    test('CASH is hidden only at cash-disabled branches', () {
-      for (final id in [23, 24, 25, 41, 44, 52, 53, 55, 56, 58]) {
-        expect(PaymentMethodPolicy.isSelectable('cash', branchId: id), isFalse,
-            reason: 'branch $id');
+    test('everything else the server returns is selectable', () {
+      // Branch rules (no CASH at digital-only branches) are server-side.
+      for (final code in ['CASH', 'cash', 'QPAY', 'EBIRRKAAFI']) {
+        expect(PaymentMethodPolicy.isSelectable(code), isTrue, reason: code);
       }
-      expect(PaymentMethodPolicy.isSelectable('CASH', branchId: 1), isTrue);
-      expect(PaymentMethodPolicy.isSelectable('CASH'), isTrue);
-      expect(PaymentMethodPolicy.isSelectable('QPAY', branchId: 23), isTrue);
     });
 
     test('codeOf prefers method, then code', () {
