@@ -20,7 +20,10 @@ class ErrorInterceptor {
 
     if (jsonMap != null) {
       throw ApiException(
-          response.statusCode, _messageFromErrorJson(jsonMap, response.statusCode));
+        response.statusCode,
+        _messageFromErrorJson(jsonMap, response.statusCode),
+        body: jsonMap,
+      );
     }
 
     final body = response.body.trim();

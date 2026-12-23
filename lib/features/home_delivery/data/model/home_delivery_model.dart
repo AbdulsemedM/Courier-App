@@ -10,6 +10,9 @@ class HomeDeliveryModel {
   final String? paymentStatus;
   final double? netFee;
 
+  /// HudHud Delivery transfer status, when the backend includes it.
+  final String? hudhudTransferStatus;
+
   const HomeDeliveryModel({
     this.awb,
     this.status,
@@ -21,6 +24,7 @@ class HomeDeliveryModel {
     this.estimatedDeliveryTime,
     this.paymentStatus,
     this.netFee,
+    this.hudhudTransferStatus,
   });
 
   factory HomeDeliveryModel.fromJson(Map<String, dynamic> json) {
@@ -52,7 +56,17 @@ class HomeDeliveryModel {
       estimatedDeliveryTime: json['estimatedDeliveryTime']?.toString(),
       paymentStatus: json['paymentStatus']?.toString(),
       netFee: (json['netFee'] as num?)?.toDouble(),
+      hudhudTransferStatus: _hudhudStatus(json),
     );
+  }
+
+  static String? _hudhudStatus(Map<String, dynamic> json) {
+    final nested = json['hudhudDeliveryTransfer'] ?? json['hudhudTransfer'];
+    final raw = nested is Map
+        ? nested['status']
+        : json['hudhudTransferStatus'] ?? json['hudhudDeliveryStatus'];
+    final s = raw?.toString().trim();
+    return s == null || s.isEmpty ? null : s.toUpperCase();
   }
 
   static int? _toInt(dynamic value) {

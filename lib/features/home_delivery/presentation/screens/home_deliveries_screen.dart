@@ -5,6 +5,8 @@ import 'package:courier_app/features/home_delivery/data/model/home_delivery_mode
 import 'package:courier_app/features/home_delivery/data/repository/home_delivery_repository.dart';
 import 'package:courier_app/features/home_delivery/presentation/widgets/assign_messenger_modal.dart';
 import 'package:courier_app/features/home_delivery/presentation/widgets/home_delivery_table.dart';
+import 'package:courier_app/features/hudhud_delivery/presentation/hudhud_delivery_sheet.dart';
+import 'package:courier_app/features/hudhud_delivery/presentation/pending_returns_sheet.dart';
 import 'package:courier_app/features/pay_by_awb/presentation/screen/pay_by_awb_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -109,6 +111,19 @@ class _HomeDeliveriesScreenState extends State<HomeDeliveriesScreen> {
     );
   }
 
+  Future<void> _openHudhud(HomeDeliveryModel delivery) async {
+    final awb = delivery.awb;
+    if (awb == null || awb.isEmpty) return;
+    final changed = await HudhudDeliverySheet.show(context, awb: awb);
+    if (changed && mounted) _fetch();
+  }
+
+  Future<void> _openPendingReturns() async {
+    final changed =
+        await PendingReturnsSheet.show(context, branchId: _branchId);
+    if (changed && mounted) _fetch();
+  }
+
   void _handlePay(HomeDeliveryModel delivery) {
     if (delivery.awb == null || delivery.awb!.isEmpty) return;
     Navigator.push(
@@ -130,6 +145,11 @@ class _HomeDeliveriesScreenState extends State<HomeDeliveriesScreen> {
         backgroundColor: palette.appBarBackground,
         title: const Text('Home Deliveries'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.assignment_return_outlined),
+            tooltip: 'Pending HudHud returns',
+            onPressed: _branchId != null ? _openPendingReturns : null,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _branchId != null ? _fetch : null,
@@ -258,6 +278,7 @@ class _HomeDeliveriesScreenState extends State<HomeDeliveriesScreen> {
                           deliveries: _filtered,
                           onAssign: _openAssign,
                           onPay: _handlePay,
+                          onHudhud: _openHudhud,
                         );
                       }
                       return const SizedBox.shrink();

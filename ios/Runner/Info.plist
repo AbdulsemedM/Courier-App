@@ -28,6 +28,8 @@
 		<true/>
 		<key>NSCameraUsageDescription</key>
 		<string>This app needs camera access to scan barcodes.</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Used to set the pickup point for HudHud Delivery riders.</string>
 		<key>UIApplicationSceneManifest</key>
 		<dict>
 			<key>UIApplicationSupportsMultipleScenes</key>

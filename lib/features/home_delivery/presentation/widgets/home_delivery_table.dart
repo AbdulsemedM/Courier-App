@@ -7,12 +7,14 @@ class HomeDeliveryTable extends StatelessWidget {
   final List<HomeDeliveryModel> deliveries;
   final void Function(HomeDeliveryModel delivery)? onAssign;
   final void Function(HomeDeliveryModel delivery)? onPay;
+  final void Function(HomeDeliveryModel delivery)? onHudhud;
 
   const HomeDeliveryTable({
     super.key,
     required this.deliveries,
     this.onAssign,
     this.onPay,
+    this.onHudhud,
   });
 
   @override
@@ -55,10 +57,36 @@ class HomeDeliveryTable extends StatelessWidget {
                 paymentStatus: delivery.paymentStatus,
               );
               final showAssign = delivery.canAssign && onAssign != null;
+              final hudhudStatus = delivery.hudhudTransferStatus;
+              final showHudhud = onHudhud != null &&
+                  (delivery.awb?.isNotEmpty ?? false) &&
+                  (!ShipmentStatusHelper.isDeliveredStatusCode(statusCode) ||
+                      hudhudStatus != null);
 
               return DataRow(
                 cells: [
-                  _cell(delivery.awb ?? '-', palette),
+                  DataCell(
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          delivery.awb ?? '-',
+                          style: TextStyle(color: palette.textPrimary),
+                        ),
+                        if (hudhudStatus != null)
+                          Text(
+                            'HudHud: ${hudhudStatus.replaceAll('_', ' ')}',
+                            style: TextStyle(
+                              color: palette.accent,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   DataCell(
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -96,6 +124,16 @@ class HomeDeliveryTable extends StatelessWidget {
                             ),
                             tooltip: 'Assign',
                             onPressed: () => onAssign!(delivery),
+                          ),
+                        if (showHudhud)
+                          IconButton(
+                            icon: Icon(
+                              Icons.two_wheeler,
+                              color: palette.accent,
+                              size: 20,
+                            ),
+                            tooltip: 'HudHud Delivery',
+                            onPressed: () => onHudhud!(delivery),
                           ),
                         if (showPay && onPay != null)
                           IconButton(

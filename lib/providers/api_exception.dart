@@ -6,11 +6,15 @@
 /// [toString] keeps the `Exception: <message>` shape that a plain
 /// `Exception(message)` produced, so existing callers that strip the
 /// `Exception: ` prefix keep working unchanged.
+///
+/// [body] is the decoded JSON error body when there was one, so callers can
+/// read fields such as `code` or `attempts_remaining`.
 class ApiException implements Exception {
   final int statusCode;
   final String message;
+  final Map<String, dynamic>? body;
 
-  const ApiException(this.statusCode, this.message);
+  const ApiException(this.statusCode, this.message, {this.body});
 
   @override
   String toString() => 'Exception: $message';
